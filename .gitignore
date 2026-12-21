@@ -1,0 +1,5 @@
+.cache/
+__pycache__/
+paper/*.log
+paper/*.aux
+paper/*.out

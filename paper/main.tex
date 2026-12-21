@@ -1,0 +1,839 @@
+\RequirePackage[T1]{fontenc}
+\documentclass[11pt]{article}
+\usepackage{lmodern}
+\usepackage[letterpaper,top=0.98in,bottom=0.98in,left=1.03in,right=1.03in,headheight=15pt]{geometry}
+\usepackage{amsmath,amssymb,amsthm,graphicx,booktabs,xcolor,hyperref,fancyhdr}
+\definecolor{ink}{HTML}{152F49}
+\definecolor{sea}{HTML}{006C70}
+\hypersetup{pdfauthor={Ronak Patel (Avon Labs)}, pdftitle={Learning from Uniform Policies: Speed Limits and the Cost of Swarm Coordination},colorlinks=true,linkcolor=sea,citecolor=sea,urlcolor=sea}
+\pagestyle{fancy}\fancyhf{}
+\fancyhead[L]{\small\color{ink}Learning from Uniform Policies}
+\fancyhead[R]{\small\color{sea}R. Patel \enspace / \enspace Avon Labs}
+\fancyfoot[C]{\small\thepage}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{5pt plus 1pt minus 1pt}
+\setlength{\abovedisplayskip}{8pt}
+\setlength{\belowdisplayskip}{8pt}
+\raggedbottom
+\setlength{\emergencystretch}{2.5em}
+\newtheorem{thm}{Theorem}
+\newtheorem{prop}[thm]{Proposition}
+\newcommand{\E}{\mathbb E}
+\newcommand{\Var}{\operatorname{Var}}
+\newcommand{\Cov}{\operatorname{Cov}}
+\newcommand{\F}{\mathcal F}
+\newcommand{\A}{\mathcal A}
+\newcommand{\I}{\mathcal I}
+\newcommand{\TC}{\operatorname{TC}}
+\newcommand{\KL}[2]{D(#1\Vert #2)}
+\newcommand{\grad}{\operatorname{grad}}
+\newcommand{\osc}{\operatorname{osc}}
+\newcommand{\topic}[1]{\section[#1]{\color{ink}#1}}
+\newcommand{\lead}[1]{\textbf{\color{sea}#1}\enspace}
+\begin{document}
+\thispagestyle{plain}
+{\color{sea}\small\bfseries AVON LABS \quad / \quad RESEARCH ARTICLE}\par
+\vspace{9pt}
+{\color{ink}\LARGE\bfseries Learning from Uniform Policies\par}
+{\color{ink}\Large Speed Limits and the Cost of Swarm Coordination\par}
+\vspace{8pt}
+{\large\bfseries Ronak Patel}\par
+Avon Labs \quad $\cdot$ \quad \href{mailto:ronak@avonlabs.com}{ronak@avonlabs.com}\par
+\vspace{5pt}
+{\color{sea}\hrule}
+\vspace{7pt}
+\lead{Abstract}
+At a uniform start a team can have a highly variable reward and no gradient
+available to any individual. We quantify this obstruction for finite cooperative
+bandits. The continuous return bound uses the variance of the reward projected
+onto admissible scores. For independent policies this is precisely the sum of
+the agents' conditional-mean variances. A finite-step counterpart uses an
+exponential tilt and accounts for the full distribution of rewards. We derive
+the exact free-energy decrease of a mirror step, including its curvature
+correction, and characterize the role of logit scaling.
+
+A second question concerns sampling the learned law. The product restriction
+costs a reverse relative entropy, whereas total correlation uses the forward
+direction. A binary counterexample separates them. We give a conditional
+comparison, an entropy bound for a public message, and an exact fixed-length
+answer for independent interacting pairs. In an eight-agent example only
+$12.06\%$ of initial variance is accessible to product scores. Four broadcast
+bits suffice and are necessary for exact Gibbs sampling despite a much
+smaller entropy lower bound. All experiments enumerate the objective from
+zero logits. The reward table is known throughout.
+
+\medskip
+\lead{Three questions}
+How much distributional movement does a given return gain require?
+How much of that movement can be directed by local credit? What information
+must be shared to realize the result? The first two concern training paths.
+The third concerns execution, even if the optimal distribution is already known.
+
+\lead{Eight-agent example}
+The table compares the exact joint optimum with the best independent
+law for four pairs. The gap is measured in reward units. Total correlation
+is measured in nats. The message length counts broadcast bits.
+\begin{center}
+\begin{tabular}{rrrrr}
+\toprule
+Temperature & Joint reward & Gap & Total correlation & Message length\\
+\midrule
+0.35 & 3.7242 & 0.2919 & 1.4226 & 4\\
+0.70 & 2.8025 & 0.7314 & 1.1045 & 4\\
+1.40 & 1.6047 & 0.6262 & 0.4253 & 4\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\lead{Reading guide}
+Sections~\ref{sec:setup}--\ref{sec:discrete} develop the bounds.
+Sections~\ref{sec:gap} and~\ref{sec:common} separate optimization and synthesis.
+Sections~\ref{sec:flow}--\ref{sec:recipe} analyze updates.
+Sections~\ref{sec:pairs}--\ref{sec:diagnostics} report the experiment.
+Section~\ref{sec:context} discusses scope and prior work.
+
+\newpage
+\topic{A finite team and a physical reference process}\label{sec:setup}
+Each of $N\ge2$ agents chooses $A_i$ in a finite alphabet $\Omega_i$.
+Write $\Omega=\prod_i\Omega_i$, $d=|\Omega|$, $u(a)=1/d$, and let $R(a)$ be
+the fixed expected team reward given joint action $a$. Any environmental
+noise has been averaged out. A policy is a law $p$ on $\Omega$.
+Independent sampling restricts $p$ to $\mathcal P=\{\prod_i p_i\}$.
+A joint sampler can realize any $p$. Zero logits mean $p_0=u$.
+Use natural logs, $H(p)=-\sum_a p_a\log p_a$, and
+$\KL p q=\sum_a p_a\log(p_a/q_a)$ with zero terms omitted and infinite
+cost for positive mass outside the reference support. Concavity of $\log$
+gives $-\KL p q\le\log\sum_{p_a>0}q_a\le0$, with equality only for $p=q$.
+
+For temperature $\tau>0$ in reward units per nat define
+\[
+ J(p)=\E_p R,\quad \F_\tau(p)=-J(p)+\tau\KL p u,\quad
+ Z=\E_u e^{R/\tau},\qquad g_a=u_a e^{R_a/\tau}/Z .
+\]
+Inserting $\log(g_a/u_a)=R_a/\tau-\log Z$ gives
+\begin{equation}\label{eq:gibbs}
+ \F_\tau(p)=-\tau\log Z+\tau\KL p g.
+\end{equation}
+Thus $g$ is the unique joint minimum. For a product law, expanding the
+log product gives $\KL p u=\sum_i\KL{p_i}{u_i}$. A maximum reward action
+can be sampled deterministically by a product law. Any strictly positive
+gap here concerns regularized performance.
+
+\lead{A process with entropy production}
+Assign energies $-R_a$ and choose continuous-time rates $k_{ab}=c g_b$
+for $a\ne b$, $c>0$. Detailed balance follows from $g_a k_{ab}=c g_a g_b$.
+Summing incoming minus outgoing flux gives $\dot p=c(g-p)$, so
+$p_t=g+e^{-ct}(p_0-g)$. With $f_{ab}=p_a k_{ab}$ and positive $p$,
+the dimensionless entropy production rate is
+\[
+ \sigma=\tfrac12\sum_{a\ne b}(f_{ab}-f_{ba})\log(f_{ab}/f_{ba})\ge0 .
+\]
+Each summand is nonnegative by monotonicity. Swapping $a,b$ in half the
+sum and using $\log(f_{ab}/f_{ba})=\log(p_a/g_a)-\log(p_b/g_b)$ yields
+\[
+ \sigma=-\sum_a\dot p_a\log(p_a/g_a)
+ =c\{\KL p g+\KL g p\}=-\dot\F_\tau/\tau .
+\]
+The last equality differentiates \eqref{eq:gibbs} at fixed $\tau$.
+This example needs a global reset sampler. A training path alone specifies
+neither physical transition rates nor heat. We keep Fisher action, KL
+expenditure and entropy production distinct.
+
+\lead{A physical speed bound}
+For this process let $U=\sum_{a<b}(f_{ab}+f_{ba})(R_b-R_a)^2$
+in any ordering. Then $\dot J=\sum_{a<b}(f_{ab}-f_{ba})(R_b-R_a)$.
+For $x,y>0$, $(x-y)\log(x/y)\ge2(x-y)^2/(x+y)$ because the
+derivative of $\log t-2(t-1)/(t+1)$ is $(t-1)^2/[t(t+1)^2]$ and
+the function vanishes at one. Cauchy--Schwarz with weights
+$f_{ab}+f_{ba}$ now gives $\dot J^2\le U\sigma/2$.
+Integrating and applying Cauchy--Schwarz in time yields
+$2(\Delta J)^2\le(\int U\,dt)(\F_\tau(p_0)-\F_\tau(p_T))/\tau$.
+
+\newpage
+\topic{Continuous speed limits and their equality cases}
+Let $p_t$ be positive and continuously differentiable on $[0,T]$, $T>0$.
+Write $s_t=\partial_t\log p_t$, $V_t=\Var_{p_t}R$,
+$\I_t=\E_{p_t}s_t^2=\sum_a\dot p_t(a)^2/p_t(a)$,
+$\A=\int_0^T\I_t\,dt$ and $L=\int_0^T\sqrt{\I_t}\,dt$.
+Below $\Delta J=J(p_T)-J(p_0)$.
+
+\begin{thm}[Observable and endpoint bounds]\label{th:speed}
+For a nonconstant reward,
+\[
+ \A\ge \frac{(\Delta J)^2}{\int_0^T V_t\,dt},\qquad
+ |\Delta J|\le L\max_t\sqrt{V_t},\qquad
+ T\A\ge L^2\ge4\arccos^2\!\sum_a\sqrt{p_0(a)p_T(a)}.
+\]
+The first bound is attained exactly by $p_t(a)\propto p_0(a)e^{btR_a}$
+for a constant real $b$. The endpoint action bound is also sharp.
+\end{thm}
+\begin{proof}
+Differentiating normalization gives $\E s_t=0$. Hence
+$\dot J=\E[(R-J)s_t]$. Cauchy--Schwarz with measure $p_t(a)\,dt$
+gives the action inequality. Equality requires $s_t=b(R-J)$ almost
+everywhere with one coefficient over the entire interval. Continuity
+and integration followed by normalization give the stated path. Its
+logarithmic derivative verifies the converse. Applying Cauchy--Schwarz
+first in actions and then bounding $\sqrt{V_t}$ by its maximum proves
+the length claim. Applying it in time to $\sqrt{\I_t}$ gives $L^2\le T\A$.
+
+Put $x_t=\sqrt{p_t}$ componentwise. Then $\|x_t\|=1$ and
+$\|\dot x_t\|=\sqrt{\I_t}/2$. For $\theta_t=\arccos(x_0^\top x_t)$,
+$\dot x_t\perp x_t$ gives
+$|\sin\theta_t\,\dot\theta_t|
+=|(x_0-\cos\theta_t\,x_t)^\top\dot x_t|
+\le\sin\theta_t\|\dot x_t\|$.
+Integrate from the last zero of $\theta_t$ by continuity if the final
+angle is positive. The zero case is immediate. For $\theta=\theta_T>0$
+the normalized arc
+\[
+ x_t=\frac{\sin((1-t/T)\theta)x_0+\sin((t/T)\theta)x_T}{\sin\theta}
+\]
+has positive components. Take the orthonormal basis $x_0,(x_T-\cos\theta\,x_0)/\sin\theta$
+and expand the arc in it. The coordinates are $\cos(t\theta/T),\sin(t\theta/T)$, giving constant
+speed $\theta/T$. Squaring coordinates therefore attains both endpoint
+inequalities. For equal endpoints take a constant path.
+\end{proof}
+For constant $R$, all gains vanish. The exponential tilt and the spherical
+arc solve different extremal problems. Section~\ref{sec:flow} gives a
+simple test distinguishing their images.
+
+\lead{The clock matters}
+For a uniform time mesh of size $h=T/m$, the relative changes
+$x_a=(p_{t+h}(a)-p_t(a))/p_t(a)$ are $h s_t(a)+o(h)$ uniformly by
+compactness, strict positivity and continuous differentiability.
+Expanding $(1+x)\log(1+x)=x+x^2/2+O(|x|^3)$ and using $\sum p_a x_a=0$
+gives $\KL{p_{t+h}}{p_t}=h^2\I_t/2+o(h^2)$ uniformly.
+Consequently $(2/h)\sum_t\KL{p_{t+h}}{p_t}\to\A$ by Riemann summation.
+The unscaled sum tends to zero. This is why a discrete budget needs
+a specified number of updates.
+
+\newpage
+\topic{Which reward fluctuations supply local credit?}
+At a product law put $r_i(A_i)=\E[R\mid A_i]-J$ and
+$W=\sum_i\E r_i^2$. Conditional means are computed under the current law.
+These quantities measure the gradient signal available from each action
+before any other agent's choice is observed.
+
+\begin{thm}[Projected speed limit]\label{th:product}
+For product paths $\I=\sum_i\E s_i^2$, where $s_i=\partial_t\log p_i$,
+and
+\[
+ |\dot J|\le\sqrt{W\I},\qquad
+ (\Delta J)^2\le\A\int_0^T W_t\,dt,\qquad
+ V=W+\E[(R-J-\textstyle\sum_i r_i)^2].
+\]
+At $W>0$ the best instantaneous positive gain at unit Fisher speed is
+$\sqrt W$. Integrated equality with positive gain requires and suffices
+that $s_i=b r_i$ for a single $b>0$ almost everywhere.
+\end{thm}
+\begin{proof}
+The log product has score $\sum_i s_i$. Each $s_i$ and $r_i$ is centered,
+so distinct coordinates are orthogonal by independence. For any centered
+function $v_i(A_i)$, conditioning gives
+$\E[(R-J)v_i]=\E[r_i v_i]=\E[(\sum_j r_j)v_i]$. Thus the residual is
+orthogonal to every coordinate, proving the variance decomposition by
+expansion. In particular $\dot J=\sum_i\E[r_i s_i]$.
+Cauchy--Schwarz over coordinates and actions, and then over the combined
+space including time, proves both bounds and the equality condition.
+The tangent $\dot p_i=p_i r_i/\sqrt W$ has zero sum in each block and
+achieves the unit-speed claim. It defines a feasible local line through
+any interior point.
+\end{proof}
+
+\lead{Dependence on team size}
+Expanding the variance of the average $R=N^{-1}\sum_i X_i(A_i)$ gives
+\[
+ V=N^{-2}\Big(\sum_i\Var X_i+2\sum_{i<j}\Cov(X_i,X_j)\Big).
+\]
+Under independence $W=V\le v/N$ if every variance is at most $v$.
+Consequently $\A\ge N(\Delta J)^2/(Tv)$ for $v>0$.
+For a sum the corresponding lower bound is $(\Delta J)^2/(TNv)$.
+With $X_i\in[-1,1]$, a joint law mixing the uniform sign law with
+probability $\epsilon$ and a copied fair sign otherwise has
+$V=1-\epsilon+\epsilon/N$ for the average. There is no universal
+linear scaling without normalization and dependence assumptions.
+
+\lead{A blind initial condition}
+For fair independent signs and $R=\prod_i A_i$, $V=1$ but every $r_i=0$.
+A deterministic product gradient started there stays fixed. The joint
+tilt immediately gains $\tanh(bt)$ since the two parity classes have
+equal size. A first-order credit obstruction does not rule out a finite
+simultaneous product move.
+
+\lead{Intermediate communication structures}
+Suppose instead that the team is partitioned into blocks, with arbitrary
+joint sampling inside each block and independent sampling across blocks.
+The proof applies directly with a block action as one coordinate.
+Merging two blocks cannot decrease accessible variance. Indeed the space
+of sums of centered block functions only grows, and the old residual
+norm is an upper bound on its least possible value in the larger space.
+For a pure parity reward at uniformity, every strict subset has zero
+conditional mean, so any partition into two or more blocks still has
+$W=0$. For a sum of disjoint pair rewards, grouping each pair makes
+the residual exactly zero. This distinction identifies when limited
+coordination can already remove the local credit obstruction.
+
+\newpage
+\topic{A sharp finite-step KL budget}\label{sec:discrete}
+Fix positive $p$ and nonconstant $R$. Define $X=R-J(p)$,
+$\psi_p(\lambda)=\log\E_p e^{\lambda X}$, and
+$p_\lambda=p\,e^{\lambda X-\psi_p(\lambda)}$.
+For one step $p\to q$ put $k=\KL q p$ and $j=J(q)-J(p)$.
+
+\begin{thm}[Tilt envelope]\label{th:tilt}
+For every real $\lambda$,
+\begin{equation}\label{eq:slack}
+ k=\lambda j-\psi_p(\lambda)+\KL q{p_\lambda},\qquad
+ \psi_p(\lambda)=\int_0^\lambda(\lambda-z)\Var_{p_z}R\,dz .
+\end{equation}
+The largest gain for KL at most $k$ is
+\[
+ B_p(k)=\inf_{\lambda>0}\frac{k+\psi_p(\lambda)}{\lambda}.
+\]
+For a path $p_0,\ldots,p_m$ with positive starting laws per step,
+\[
+ \sum_{\ell=0}^{m-1}k_\ell\ \ge\
+ \sup_{\lambda\ge0}\left\{\lambda\Delta J-\sum_{\ell=0}^{m-1}
+ \psi_{p_\ell}(\lambda)\right\},\qquad
+ \Delta J\le\sum_{\ell=0}^{m-1} B_{p_\ell}(k_\ell).
+\]
+\end{thm}
+\begin{proof}
+Expand $\log(q/p_\lambda)$ under $q$. Direct differentiation gives
+$\psi'_p=\E_{p_\lambda}X$, $\psi''_p=\Var_{p_\lambda}R$.
+Integrate twice using $\psi_p(0)=\psi'_p(0)=0$. Dropping the residual
+gives the upper bound. At $q=p_\lambda$ the cost
+$k(\lambda)=\lambda\psi'_p-\psi_p$ has derivative
+$\lambda\Var_{p_\lambda}R>0$ for $\lambda>0$. As $\lambda$ increases from
+zero to infinity the law tends to $p$ conditioned on the maximizing set
+$M$, so cost tends to $-\log p(M)$ by continuity. Each intermediate
+budget has a unique tilt giving equality. Above or at that threshold the
+conditional law attains $\max X$, also the limit of the displayed ratio.
+At zero use $q=p$ and $\lambda\downarrow0$. Sum \eqref{eq:slack} with
+one common $\lambda$ and optimize, or sum the individual envelopes.
+A common positive tilt parameter attains the first path bound.
+\end{proof}
+If $p$ is product and $R=N^{-1}\sum_i X_i(A_i)$ with each range of width
+$w$, tilting preserves independence. Each variance is at most $w^2/4$ by
+centering at the range midpoint. Thus $\psi_p\le\lambda^2 w^2/(8N)$.
+Maximizing the quadratic yields $\sum k_\ell\ge 2N(\Delta J)^2/(mw^2)$
+for positive gain and $w>0$. In general the variance in \eqref{eq:slack}
+varies along the tilt. Replacing it everywhere by the starting variance
+can fail for a rare high reward. For Bernoulli reward with success
+probability $s<1/2$, $\psi'''(0)=s(1-s)(1-2s)>0$ by differentiation,
+so $\psi(\lambda)>V_0\lambda^2/2$ for sufficiently small positive
+$\lambda$.
+
+\lead{A product refinement}
+For a simultaneous product move, change marginal $i$ in index order and
+define $v_i$ to be the conditional reward with earlier factors already
+updated and later ones still old. The total gain telescopes into
+$\sum_i(\E_{q_i}v_i-\E_{p_i}v_i)$, and the total cost is exactly
+$\sum_i\KL{q_i}{p_i}$. Apply \eqref{eq:slack} to each marginal with
+reward $v_i$ and sum. This replaces the joint log normalizer by the
+sum of the marginal log normalizers at the same $\lambda$. Using only
+old conditional rewards would omit simultaneous interactions.
+
+\newpage
+\topic{What independence costs at equilibrium}\label{sec:gap}
+Write $\bar g=\prod_i g_i$ for the product of Gibbs marginals and
+$\TC(g)=\KL g{\bar g}=\sum_i H(g_i)-H(g)$ for total correlation. This
+is mutual information when $N=2$. Put
+$G=\min_{q\in\mathcal P}\F_\tau(q)-\F_\tau(g)$ and
+$C=(N+1)\osc(R)/\tau$, with $\osc(R)=\max R-\min R$.
+
+\begin{thm}[Two directions of relative entropy]\label{th:gap}
+The following relations hold for every finite reward table:
+\[
+ G/\tau=\min_{q\in\mathcal P}\KL q g,\qquad
+ e^{-C}\TC(g)\le G/\tau\le\KL{\bar g}g,\qquad
+ J(g)-J(\bar g)=\tau\{\TC(g)+\KL{\bar g}g\}.
+\]
+In particular, the unit-coefficient lower bound applies to the reward
+loss at fixed marginals. It can fail for the optimized free-energy gap.
+\end{thm}
+\begin{proof}
+The minimum exists by compactness and continuity. Equation~\eqref{eq:gibbs}
+gives the identity and evaluating at $\bar g$ gives the upper bound.
+For any product $q$, splitting $\log(g/q)$ at $\bar g$ yields
+$\KL g q=\TC(g)+\sum_i\KL{g_i}{q_i}$.
+Also $\KL g u-\KL{\bar g}u=\TC(g)$, so subtracting the two free energies
+gives the reward identity.
+
+Fix a minimizer $q^*$. Holding its other factors fixed, agent $i$ has
+reward $v_i(a_i)=\E_{q^*_{-i}}R(a_i,A_{-i})$. Applying
+\eqref{eq:gibbs} on this alphabet gives $q_i^*\propto u_i e^{v_i/\tau}$.
+Thus each $q_i^*/u_i$ lies between $e^{-\osc(R)/\tau}$ and its reciprocal.
+The same holds for $g/u$, so $x=q^*/g\in[e^{-C},e^C]$ pointwise.
+The functions $f(x)=x\log x-x+1$ and $h(x)=-\log x+x-1$ vanish with
+their first derivatives at one. Since $f''/h''=x\ge e^{-C}$,
+$f-e^{-C}h$ is convex and minimized at one. Averaging under $g$ gives
+$\KL{q^*}g\ge e^{-C}\KL g{q^*}\ge e^{-C}\TC(g)$.
+\end{proof}
+\lead{Counterexample}
+In binary lexicographic order let $g=(.895,.0025,.0025,.1)$ and
+$R=\tau\log(g/u)$. Both marginals are $(.8975,.1025)$.
+A point mass at $00$ gives $G/\tau\le-\log(.895)=0.110932$,
+whereas direct substitution gives $\TC(g)=0.301584$.
+Even a universal positive constant fails. For
+$g=(1-\epsilon-2\epsilon^2,\epsilon^2,\epsilon^2,\epsilon)$ the same
+upper bound is $O(\epsilon)$ while
+$\TC(g)=\epsilon\log(1/\epsilon)+O(\epsilon)$, by expanding
+$2H(g_1)-H(g)$ using $-(1-x)\log(1-x)=x+O(x^2)$.
+
+\lead{When the gap vanishes}
+Equation~\eqref{eq:gibbs} and attainment imply $G=0$ exactly when
+$g$ is product. Taking logarithms then gives
+$R=\tau\log Z+\tau\sum_i\log(g_i/u_i)$, a sum of local rewards plus
+a constant. Conversely any such sum makes the Gibbs weights factorize.
+Thus the criterion is additive separability at fixed positive
+temperature. A unique optimal action by itself says little about $G$.
+For example, a point mass on any maximizer has free energy
+$-\max R+\tau\log d$, while every law costs at least $-\max R$.
+It follows that $0\le G\le\tau\log d$ even if multiple reward modes
+remain strongly correlated as $\tau$ tends to zero.
+
+\newpage
+\topic{Information needed to implement a policy}\label{sec:common}
+A coordinator draws a finite message $M$ and broadcasts it once. Given
+$M=m$, agents use mutually independent private coins with laws
+$q_{i,m}$ for their actions. There is no other shared randomness or
+side information. Thus $p=\sum_m w_m q_m$, with $w_m=\Pr(M=m)$ and
+$q_m=\prod_i q_{i,m}$. A fixed $b$-bit message has at most $2^b$ values.
+We count a broadcast once, regardless of the number of listeners.
+
+\begin{thm}[Message bounds]\label{th:bits}
+For exact synthesis of $p$, write $P_{S,S^c}$ for its probability table
+with rows indexed by the action tuple of a nonempty proper subset $S$
+and columns by the remaining actions. Then
+\[
+ b\log 2\ge H(M)\ge
+ \max\left\{\frac{\TC(p)}{N-1},
+ \frac{G-(\F_\tau(p)-\F_\tau(g))}{\tau}\right\},\qquad
+ 2^b\ge\max_S\operatorname{rank}P_{S,S^c}.
+\]
+In particular, any message achieving free energy within $\epsilon$ of
+the joint optimum has entropy at least $(G-\epsilon)/\tau$.
+\end{thm}
+\begin{proof}
+Write $I(Y;M)=H(Y)-H(Y\mid M)=H(M)-H(M\mid Y)$, both identities
+following by expanding joint entropy. Conditioning cannot increase
+entropy on average because the difference is an average KL to the
+unconditional law. Therefore $I(A_i;M)\le I(A;M)\le H(M)$.
+Conditional independence gives $H(A\mid M)=\sum_i H(A_i\mid M)$.
+Subtracting it in the total correlation formula yields
+\[
+ \TC(p)=\sum_i I(A_i;M)-I(A;M)\le(N-1)H(M).
+\]
+Each conditional product costs at least $\F_\tau(g)+G$.
+Expanding the log ratio at $p$ and summing, linear rewards cancel and
+\[
+ \sum_m w_m\F_\tau(q_m)-\F_\tau(p)
+ =\tau\sum_m w_m\KL{q_m}p=\tau I(A;M).
+\]
+Combine these statements and use $H(M)\le b\log 2$, which follows by
+comparison with the uniform message law. Finally each conditional
+matrix is an outer product. The column space of the mixture lies in
+the span of at most $2^b$ left factors, proving the rank bound.
+\end{proof}
+For identical copies of a fair bit, one broadcast bit attains the
+total-correlation inequality since $\TC=(N-1)\log 2$.
+Pre-shared correlated seeds can remove online traffic entirely.
+The theorem concerns synthesis under a specified protocol. It prices
+neither all interactive protocols nor the joules consumed by a radio.
+
+\newpage
+\topic{Natural flow and exponential updates}\label{sec:flow}
+For tangent vectors $v,w$ of zero sum use the Fisher metric
+$\langle v,w\rangle_p=\sum_a v_a w_a/p_a$. Define the regularized
+score in reward units by $S=R-\tau\log(p/u)$ and $\widetilde S=S-\E_p S$.
+Differentiation gives $-d\F_\tau[v]=\sum_a v_a S_a$ because constants
+cancel against $\sum_a v_a=0$. The unique negative metric gradient is
+therefore $p\widetilde S$. Its flow obeys
+\begin{equation}\label{eq:flow}
+ \dot p=p\widetilde S,\qquad
+ -\dot\F_\tau=\Var_p S=\I,\qquad \dot J=\Cov_p(R,S).
+\end{equation}
+Indeed, multiply the first equality by $S$ or $R$ and sum.
+For any competing tangent the free-energy decrease is at most
+$\sqrt{\Var_p S}\sqrt{\I}$ by Cauchy--Schwarz. The flow attains this.
+On products the proof of Theorem~\ref{th:product} with $S$ in place
+of $R$ gives the projected flow and replaces $\Var_p S$ by the sum of
+conditional-mean variances. This is a local optimality statement.
+
+\lead{Exact solution}
+Let $y_a=\log(p_a/g_a)$. Since $S=-\tau y+\tau\log Z$,
+$\partial_t(y_a-y_b)=-\tau(y_a-y_b)$. Solving each difference and
+normalizing gives $p_t\propto p_0^{e^{-\tau t}}g^{1-e^{-\tau t}}$.
+For $p_0=u$ this is a reward tilt with parameter
+$\beta(t)=(1-e^{-\tau t})/\tau$. Hence it saturates the instantaneous
+return bound. For nonconstant rewards $\beta'$ varies, so it does not
+attain the integrated action bound in this clock. Reparameterizing by
+$\beta$ restores equality.
+
+\lead{Geometry}
+A spherical geodesic is planar through the origin in square-root
+coordinates. If $R$ takes at least three distinct values, the
+unnormalized square root of the tilt, and its first two derivatives
+at zero, are proportional respectively to $\sqrt u$, $R\sqrt u$ and
+$R^2\sqrt u$. These are independent since a quadratic vanishing at
+three distinct points is zero. Normalization preserves membership in
+any fixed plane. Thus even as an unparameterized curve this flow
+generally differs from a Fisher--Rao geodesic.
+
+\lead{Mirror step}
+For $\alpha>0$ define $q_\alpha\propto p e^{\alpha S}$.
+Expanding $\KL q{q_\alpha}$ shows that $q_\alpha$ uniquely maximizes
+$\E_q S-\KL q p/\alpha$. Equivalently
+$q_\alpha\propto p^{1-\alpha\tau}g^{\alpha\tau}$.
+For $0<\alpha\tau<1$ this is the exact flow after
+$-\log(1-\alpha\tau)/\tau$ time units. At $\alpha=1/\tau$ it reaches
+$g$. The next section establishes the finite-budget optimum directly.
+
+\newpage
+\topic{Exact dissipation and the second-order term}
+Write $D_q=\KL q p$, $D_\alpha=D_{q_\alpha}$,
+$V_z=\Var_{q_z}S$, $M_3=\E_p\widetilde S^3$ and $w=\osc(S)$.
+All use the same initial $S$ and fixed temperature.
+
+\begin{thm}[One-step free-energy frontier]\label{th:step}
+For $0<\alpha\le1/\tau$ and $D_q\le D_\alpha$, the excess cost is
+\[
+ \F_\tau(q)-\F_\tau(q_\alpha)
+ =\alpha^{-1}\KL q{q_\alpha}
+   +(\alpha^{-1}-\tau)(D_\alpha-D_q)\ge0 .
+\]
+For any $\alpha>0$ the mirror decrease $D_F=\F_\tau(p)-\F_\tau(q_\alpha)$ is
+\begin{align*}
+ D_F&=(\alpha^{-1}-\tau)D_\alpha+\alpha^{-1}\KL p{q_\alpha}
+       =\int_0^\alpha (1-\tau z)V_z\,dz\\
+    &=\alpha V_0+\tfrac12\alpha^2(M_3-\tau V_0)+E_\alpha,\qquad
+ |E_\alpha|\le \tfrac{\alpha^3}{6}(4w^4+2\tau w^3)
+ \quad (0<\alpha\le1/\tau).
+\end{align*}
+\end{thm}
+\begin{proof}
+Splitting the log ratio at $p$ gives
+$\F_\tau(p)-\F_\tau(q)=\E_q S-\E_p S-\tau D_q$.
+Next subtract the mirror objective at $q$ from its value at $q_\alpha$.
+The difference is $\KL q{q_\alpha}/\alpha$ by the log tilt formula.
+Combining the two identities gives the first display, with the sign
+following from the budget. Substitution of $q=p$ gives the divergence
+formula for any $\alpha$.
+
+By differentiating the normalizer, $\partial_z\E_{q_z}S=V_z$
+and $\partial_z D_z=zV_z$ as in Theorem~\ref{th:tilt}.
+Integrating the derivative of the decrease gives the integral.
+For any differentiable $f_z$, differentiation under the sum gives
+$\partial_z\E_{q_z}f_z=\E_{q_z}\partial_z f_z+\Cov_{q_z}(f_z,S)$.
+With $Y=S-\E_{q_z}S$ this yields $V'_z=\E Y^3$ and
+$V''_z=\E Y^4-3V_z^2$, since $Y'=-V_z$.
+Now $|Y|\le w$ gives $|V'_z|\le w^3$, $|V''_z|\le4w^4$.
+The second derivative of $(1-\tau z)V_z$ is consequently bounded
+in absolute value by $4w^4+2\tau w^3$ on the stated interval. Integrate
+the first-order Taylor formula with remainder bounded by this constant
+times $z^2/2$ to finish.
+\end{proof}
+Any budget between zero and $\KL g p$ is covered by continuity and
+monotonicity of $D_\alpha$. Larger budgets permit $g$. If $S$ is constant
+then $p=g$. These claims concern full joint updates. A single marginal
+update also qualifies with the other factors held fixed. Simultaneous
+marginal changes introduce interaction terms.
+
+\lead{Exact correction for interacting pairs}
+For the reward of Section~\ref{sec:pairs}, let $\Delta x_j,\Delta y_j$
+be the changes of the two marginal means. Expanding
+$(x_j+\Delta x_j)(y_j+\Delta y_j)$, the reward increase is the sum
+of single-coordinate gains at the old law plus
+$K\sum_j\Delta x_j\Delta y_j$. The KL to the uniform prior is additive
+on products. Hence the actual decrease is the sum of the single-agent
+mirror decreases plus exactly this same correction. The correction is positive for
+aligned nonzero changes within each pair and can be negative for
+opposing changes. This gives a direct test for the parallel update.
+
+\newpage
+\topic{Logit conditioning and a training rule}\label{sec:recipe}
+For joint logits $z$ let $p_a=e^{z_a}/\sum_b e^{z_b}$. Differentiation
+gives Jacobian $C_p=\operatorname{diag}(p)-pp^\top$.
+Its quadratic form is $\Var_p(v)$ at vector $v$, so it is positive
+definite on $\mathbf1^\perp$. The Fisher matrix in logits is also $C_p$,
+because the score at outcome $a$ is $e_a-p$ with $e_a$ the coordinate
+vector. The Euclidean descent direction is $C_p S$ and the natural
+direction is $S$ modulo constants. A natural logit step gives precisely
+the mirror update.
+
+\begin{prop}[Scale and directional loss]\label{th:condition}
+Let $\ell,L$ be the extreme positive eigenvalues of $C_p$.
+At equal infinitesimal logit learning rates the Euclidean-to-natural
+dissipation ratio for nonconstant $S$ lies in $[\ell,L]$. At equal
+Fisher speed the ratio is
+\[
+ \rho=\frac{S^\top C_p^2 S}
+ {\sqrt{(S^\top C_p S)(S^\top C_p^3 S)}}\in
+ \left[\frac{2\sqrt{\ell L}}{\ell+L},1\right].
+\]
+Moreover $\ell\ge\min_a p_a$ and $L\le\max_a p_a$.
+\end{prop}
+\begin{proof}
+Dissipation along $\dot z=v$ is $S^\top C_p v$ and squared speed is
+$v^\top C_p v$. Substitute the two directions. In an orthonormal
+eigenbasis weight positive eigenvalues $X$ proportionally to
+$X$ times the squared coefficient of $S$. The raw ratio is $\E X$,
+and $\rho=\E X/\sqrt{\E X^2}\le1$. As
+$(X-\ell)(L-X)\ge0$, $\E X^2\le(\ell+L)\E X-\ell L$.
+The square $((\ell+L)\E X-2\ell L)^2\ge0$ gives the lower bound.
+Finally $\Var_p(v)=\min_c\sum_a p_a(v_a-c)^2$ is between
+$p_{\min}\|v\|^2$ and $p_{\max}\|v\|^2$ for $v\perp\mathbf1$,
+by minimizing the unweighted sum below and taking $c=0$ above.
+\end{proof}
+At $u$, $C_u$ acts as $1/d$ on the tangent. The raw rate ratio is $1/d$
+but $\rho=1$. Multiplying the rate by $d$ matches the first step.
+For binary product logits $z_i=\log(p_i(+)/p_i(-))$ the metric entries
+are $p_i(+)(1-p_i(+))$, initially $1/4$. Precondition by their reciprocals
+or directly use differences of conditional scores. A small probability
+can make inversion noisy. With estimated gradients, damping and a fresh
+estimate of the KL and objective change are prudent, with no exact
+saturation guarantee. If every local signal vanishes, use joint blocks
+or a symmetry-breaking probe and charge its KL. Cooling alone cannot
+move the parity example.
+
+\newpage
+\topic{A solvable family of cooperative tasks}\label{sec:pairs}
+For $N=2m$ binary agents in pairs $(X_j,Y_j)$ with signs $\pm1$ set
+\[
+ R=\sum_{j=1}^m[K X_jY_j+h_j(X_j+Y_j)],\qquad K=0.7 .
+\]
+Use equally spaced fields from $0.04$ to $0.28$ inclusive for $m>1$
+and $h_1=0.04$ for $m=1$. At uniformity the distinct sign monomials are
+orthogonal because a sign appearing once has zero mean. Thus
+$V=mK^2+2\sum_j h_j^2$, $W=2\sum_j h_j^2$.
+For $N=8$ the respective values are $2.2288$ and $0.2688$.
+
+\begin{prop}[Exact product baseline and broadcast cost]\label{th:dimer}
+The best product law has both means in pair $j$ equal to the unique
+positive solution $s_j=\tanh((Ks_j+h_j)/\tau)$. Exact synthesis of $g$
+in the model of Theorem~\ref{th:bits} needs precisely $m$ bits.
+\end{prop}
+\begin{proof}
+The Gibbs law factors over pairs since its unnormalized weights
+multiply. Its pair table is proportional to
+\[
+ \begin{pmatrix}
+ e^{(K+2h_j)/\tau}& e^{-K/\tau}\\
+ e^{-K/\tau}&e^{(K-2h_j)/\tau}
+ \end{pmatrix}.
+\]
+The determinant before normalization is
+$e^{2K/\tau}-e^{-2K/\tau}>0$. The matrix across all $X$ versus all $Y$
+is a tensor product of invertible matrices, invertible by taking the
+tensor product of their inverses. Its rank is $2^m$. Conversely,
+broadcast the sampled $X$ vector and draw each $Y_j$ independently
+given $X_j$, with probability of $+1$ equal to
+$[1+\exp(-2(KX_j+h_j)/\tau)]^{-1}$. The chain rule for probabilities
+gives the desired law.
+
+For the product optimum work one pair at a time. Replacing means $x,y$
+by their absolute values preserves entropies, weakly increases $Kxy$
+and strictly improves the field term if either was negative.
+The coordinate optimum from Theorem~\ref{th:gap} gives
+$x=\tanh((Ky+h_j)/\tau)$ and the swapped equation. Both means
+are positive. Strict monotonicity rules out $x>y$ and $x<y$.
+The scalar right side minus $s$ is positive at zero, negative at one,
+and strictly concave on $[0,1]$ by differentiation. After its first
+zero all subsequent slopes are bounded above by the negative secant
+slope from zero to that root. This proves uniqueness and, by existence
+of a minimizer, global optimality.
+\end{proof}
+The fixed-length cost persists even when the interaction is arbitrarily
+weak but positive. Approximation changes this conclusion. If the permitted
+free-energy error is at least $G$, the product optimum uses no message.
+
+\newpage
+\topic{Training from zero logits}\label{sec:experiment}
+We enumerate all $2^N$ actions for $N\in\{2,4,8\}$. For each method use
+24 updates at fixed $\tau\in\{0.35,0.7,1.4\}$ or the schedule
+$\tau_t=1.4\,4^{-t/23}$, $0\le t\le23$. Start each step at $\alpha=0.35$
+and halve until $\KL{p_{t+1}}{p_t}\le0.015N$ and the free energy at
+$\tau_t$ does not increase (numerical tolerance $10^{-13}$).
+All methods use the same ceiling. Expenditure can differ substantially.
+
+\lead{Implementing the five directions}
+For joint policies add $\alpha$ times $\widetilde S$, $C_pS$, or
+$d C_pS$ to logits for mirror, PG, or scaled PG, respectively.
+For each product agent with partner mean $s'$ add $\alpha$ times
+$2(Ks'+h_j)-\tau z_i$ for mirror. For product PG multiply this direction
+by $4p_i(+)(1-p_i(+))$ to match the initial rate.
+Use old means for every simultaneous update. For annealing,
+$\F_{\tau'}(q)-\F_{\tau}(q)=(\tau'-\tau)\KL q u$.
+This explicit change of objective is excluded from the recorded step drop.
+
+\begin{center}
+\includegraphics[width=\linewidth]{../figures/learning.pdf}
+\parbox{\linewidth}{\small\textbf{Figure 1.} Expected reward for eight agents,
+divided by eight. The dotted line marks the final-temperature joint Gibbs
+reward. Its crossing is possible because the objective includes a KL term.
+The two panels share a vertical scale.}
+\end{center}
+
+\lead{Why the joint curve is special}
+Write $p_t\propto u e^{\beta_t R}$.
+The joint mirror step gives
+$\beta_{t+1}=(1-\alpha_t\tau_t)\beta_t+\alpha_t$.
+As $\beta_0=0$, $\alpha_t\tau_t<1$ and temperature is nonincreasing,
+induction yields $\beta_t\le1/\tau_t$ and nonnegative increments.
+Every such step is a positive reward tilt or stationary. Consequently it
+achieves $B_{p_t}(k_t)$ even during cooling. The same conclusion need
+not hold from an arbitrary prior policy or after a temperature increase.
+
+\newpage
+\topic{What the budget measurements show}\label{sec:diagnostics}
+Define $\eta_{\rm thermo}=\Delta J/\sum_t B_{p_t}(k_t)$ for a positive
+denominator. This is a signed efficiency relative to the sharp
+\emph{joint} envelope along the actual path. The denominator uses the
+observed step costs. A product method may lose efficiency even with
+perfect local credit. The quantity is unrelated to wall time.
+
+\begin{center}
+{\small
+\begin{tabular}{lrrrrr}
+\toprule
+Eight agents, $\tau=0.35$ & $J_{24}$ & $\F_{24}$ & $\sum k_t$ & $\sum B_t$ & $\eta_{\rm thermo}$\\
+\midrule
+Joint mirror &3.6831&$-2.4543$&0.38048&3.6831&1.0000\\
+Joint PG &0.0735&$-0.0731$&0.00005&0.0735&0.9994\\
+Scaled joint PG &3.8100&$-2.3773$&1.04033&6.8873&0.5532\\
+Product mirror &3.7122&$-2.1195$&0.35586&5.2478&0.7074\\
+Product PG &3.1490&$-1.9442$&0.23862&4.6307&0.6800\\
+\midrule
+Joint optimum &3.7242&$-2.4554$& --- & --- & ---\\
+Product optimum &3.9636&$-2.1635$& --- & --- & ---\\
+\bottomrule
+\end{tabular}}
+\end{center}
+The raw joint PG direction uses almost none of the allowed movement.
+Rescaling greatly improves its objective but spends more KL than joint
+mirror. Cooling ends at $J=3.4442$ for joint mirror and $3.0340$ for
+product mirror. It slows early concentration here and yields lower final
+returns than the fixed low temperature.
+
+\begin{center}
+\includegraphics[width=.96\linewidth]{../figures/budgets.pdf}
+\parbox{\linewidth}{\small\textbf{Figure 2.} Left, total gain divided by the
+sum of per-step envelopes at fixed temperature. The upper curves nearly
+overlap. Right, the two KL directions change order as temperature varies.
+Each point uses the positive scalar roots of Proposition~\ref{th:dimer}.}
+\end{center}
+At $\tau=0.35$, $G=0.291908$ and $\TC(g)=1.422634$ nats.
+The entropy lower bound is $\max(0.291908/0.35,1.422634/7)$,
+about $0.8340$ nats or $1.203$ bits. Rank sharpens the fixed-length
+requirement to four bits. At $\tau=1.4$, $G/\tau=0.447315$ exceeds
+$\TC(g)=0.425301$. Both directions matter even in this small family.
+
+\newpage
+\topic{Checks, interpretation and prior work}\label{sec:context}
+\lead{Independent numerical identities}
+The accompanying program differentiates a binary log normalizer
+symbolically and checks the Bernoulli metric. It integrates the variance
+along the eight-agent path $p_t\propto u e^{tR}$ on $[0,1.2]$.
+Fisher action and return gain both equal $2.486449$ to six decimals,
+while the endpoint distance is $1.639497$. Thus the observable
+bound is tight and the endpoint bound is slack. Replacing the exponent
+by $t(R+0.8X_1)$ gives $\Delta J/\sqrt{\A\int V_t\,dt}=0.904625$.
+A separate nonuniform mirror step checks the variance integral against
+the objective drop $0.358537$.
+
+For every trajectory the program solves the scalar tilt equation using
+the observed KL, checks the gain bound and tests the frozen-temperature
+identity. It computes the product optimum independently of training,
+enumerates the broadcast construction, and checks ranks. Binary64
+comparisons use absolute and relative tolerances of $2\times10^{-10}$
+unless a tighter one-sided test is specified in code. These finite tests
+detect implementation errors. The proofs carry the universal claims.
+
+\lead{Relation to earlier results}
+Shiraishi, Funo and Saito~\cite{sfs} bound transformation time through
+entropy production and dynamical activity in stochastic dynamics.
+Ito and Dechant~\cite{ito} derive the observable Fisher bound underlying
+Theorem~\ref{th:speed}. Our use of it isolates the conditional-mean
+subspace of a team and compares it to a finite KL envelope. The
+distinction between a prescribed stochastic implementation and a
+logical transformation is central to Wolpert's review~\cite{wolpert}.
+The reset process supplies one implementation with an explicit rate.
+
+Ortega and Braun~\cite{ortega} relate bounded decision making to free
+energy. The product problem is the classical variational mean-field
+approximation studied, for example, by Jain, Koehler and Mossel~\cite{jain}.
+The entropy and support costs of exact simulation are related to the
+common information questions of Kumar, Li and El Gamal~\cite{kumar}.
+We use a single fixed-length broadcast and a particular family where
+ordinary matrix rank suffices.
+
+Kakade~\cite{kakade} develops natural policy gradients. Beck and
+Teboulle~\cite{beck} study entropic mirror descent, and Cen et
+al.~\cite{cen} analyze entropy-regularized natural gradients for
+discounted control. Our one-state derivation makes both KL directions
+and the finite-step remainder explicit. The contribution here is the
+comparison under a common reward and communication model. The individual speed limits and variational principles draw on these earlier results.
+
+\newpage
+\topic{Scope and practical implications}
+A useful order of operations is to measure the available local variance
+before choosing a learning rate. At a product start, $W/V$ gives the
+squared fraction of best instantaneous joint gain achievable at equal
+speed. In the four-pair task, the product ceiling on that gain fraction
+is only $\sqrt{0.120603}\simeq0.3473$. Increasing a scalar step cannot
+recover missing tangent directions. Pairwise blocks recover them for
+this reward because every summand is measurable within one block.
+
+Use the temperature and KL ceiling of Section~\ref{sec:experiment} as
+a reproducible starting point for these reward units. Scaling rewards
+and temperature by $c>0$ requires dividing the nominal rate by $c$
+to preserve logits and KL. Track achieved KL, return, and free energy
+together. If a joint sampler is used, specify how the shared randomness
+is obtained. A favorable objective gap alone cannot certify affordable
+execution.
+
+The experiments assume access to the reward table. They measure adaptation
+of a distribution from a uniform law, with no sample-complexity result,
+delayed credit, state visitation shift, or training-channel cost.
+Enumerating the joint table scales exponentially. Exploration means
+maintaining action support through finite logits and entropy regularization.
+An unknown environment would also require reward estimation and uncertainty
+control. Extending these guarantees to noisy decentralized observations
+remains open.
+
+\begingroup
+\small
+\begin{thebibliography}{9}
+\setlength{\itemsep}{3pt}
+\bibitem{sfs} N. Shiraishi, K. Funo and K. Saito.
+\href{https://arxiv.org/abs/1802.06554}{Speed limit for classical stochastic processes}.
+\emph{Phys. Rev. Lett.} 121, 070601 (2018).
+\bibitem{ito} S. Ito and A. Dechant.
+\href{https://doi.org/10.1103/PhysRevX.10.021056}{Stochastic time evolution, information geometry, and the Cram\'er--Rao bound}.
+\emph{Phys. Rev. X} 10, 021056 (2020).
+\bibitem{wolpert} D. H. Wolpert.
+\href{https://doi.org/10.1088/1751-8121/ab0850}{The stochastic thermodynamics of computation}.
+\emph{J. Phys. A} 52, 193001 (2019).
+\bibitem{ortega} P. A. Ortega and D. A. Braun.
+\href{https://arxiv.org/abs/1204.6481}{Thermodynamics as a theory of decision-making with information processing costs}.
+arXiv:1204.6481 (2012).
+\bibitem{jain} V. Jain, F. Koehler and E. Mossel.
+\href{https://proceedings.mlr.press/v75/jain18b.html}{The mean-field approximation: Information inequalities, algorithms, and complexity}.
+\emph{COLT}, 1326--1347 (2018).
+\bibitem{kumar} G. R. Kumar, C. T. Li and A. El Gamal.
+\href{https://arxiv.org/abs/1402.0062}{Exact common information}.
+arXiv:1402.0062 (2014).
+\bibitem{kakade} S. Kakade.
+\href{https://papers.neurips.cc/paper_files/paper/2001/hash/4b86abe48d358ecf194c56c69108433e-Abstract.html}{A natural policy gradient}.
+\emph{Advances in Neural Information Processing Systems} 14 (2001).
+\bibitem{beck} A. Beck and M. Teboulle.
+\href{https://doi.org/10.1016/S0167-6377(02)00231-6}{Mirror descent and nonlinear projected subgradient methods for convex optimization}.
+\emph{Oper. Res. Lett.} 31, 167--175 (2003).
+\bibitem{cen} S. Cen, C. Cheng, Y. Chen, Y. Wei and Y. Chi.
+\href{https://arxiv.org/abs/2007.06558}{Fast global convergence of natural policy gradient methods with entropy regularization}.
+arXiv:2007.06558 (2020).
+\end{thebibliography}
+\endgroup
+\end{document}
